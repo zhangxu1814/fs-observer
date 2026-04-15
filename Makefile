@@ -1,10 +1,11 @@
 # fs-observer Makefile
 
 ARCH ?= $(shell uname -m)
+BPF_ARCH := $(subst x86_64,x86,$(ARCH))
 BPF_CC = clang
 CC = gcc
 
-BPF_CFLAGS = -g -O2 -target bpf -D__TARGET_ARCH_$(ARCH) \
+BPF_CFLAGS = -g -O2 -target bpf -D__TARGET_ARCH_$(BPF_ARCH) \
              -I./bpf -I./include
 
 USER_CFLAGS = -g -O2 -Wall -Werror -I./include -I./src
