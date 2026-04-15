@@ -47,19 +47,19 @@ static __always_inline int should_filter_pid(void)
     return (pid_tgid >> 32) != target;
 }
 
-/* -- Hook 1: mark_buffer_dirty -------------------------------------- */
-
-SEC("kprobe/mark_buffer_dirty")
-int BPF_KPROBE(trace_mark_buffer_dirty, struct buffer_head *bh)
+/* -- Hook 1: __folio_mark_dirty -------------------------------------- */
+/* Modern kernels (5.x+) use folio instead of buffer_head for write path.
+ * __folio_mark_dirty is called when a folio is marked dirty, covering
+ * both write() and mmap write paths. Folio is a wrapper around struct page;
+ * for order-0 folios, the folio pointer equals the page pointer.
+ */
+SEC("kprobe/__folio_mark_dirty")
+int BPF_KPROBE(trace_folio_mark_dirty, struct folio *folio)
 {
     if (should_filter_pid())
         return 0;
 
-    struct page *page = BPF_CORE_READ(bh, b_page);
-    if (!page)
-        return 0;
-
-    struct address_space *mapping = BPF_CORE_READ(page, mapping);
+    struct address_space *mapping = BPF_CORE_READ(folio, mapping);
     if (!mapping)
         return 0;
 
@@ -67,7 +67,9 @@ int BPF_KPROBE(trace_mark_buffer_dirty, struct buffer_head *bh)
     if (!inode)
         return 0;
 
-    __u64 page_ptr = (__u64)page;
+    /* For order-0 folios, folio pointer == page pointer.
+     * This is the common case (4KB pages). */
+    __u64 page_ptr = (__u64)folio;
     struct dirty_ctx dctx = {};
     dctx.pid      = bpf_get_current_pid_tgid() >> 32;
     dctx.tgid     = bpf_get_current_pid_tgid() & 0xFFFFFFFF;
