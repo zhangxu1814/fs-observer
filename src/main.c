@@ -3,6 +3,7 @@
 #include "fs_observer.h"
 #include "fs_observer.skel.h"
 #include "histogram.h"
+#include "html_report.h"
 #include "path_resolver.h"
 #include "stream_output.h"
 
@@ -17,11 +18,13 @@
 enum output_mode {
     OUTPUT_STREAM,
     OUTPUT_HISTOGRAM,
+    OUTPUT_HTML,
 };
 
 static volatile bool exiting = false;
 static enum output_mode g_output_mode = OUTPUT_STREAM;
 static struct histogram *g_hist;
+static char *g_html_filepath = NULL;
 
 static void sig_handler(int sig)
 {
@@ -34,6 +37,7 @@ static struct fs_observer_bpf *g_obj;
 struct handle_ctx {
     struct path_resolver *pr;
     struct histogram     *hist;
+    struct html_report   *html_rpt;
     enum output_mode      output_mode;
     uint32_t              target_pid;
     int                   event_count;
@@ -45,6 +49,8 @@ static int handle_event(const struct event *e, void *ctx)
 
     if (hc->output_mode == OUTPUT_HISTOGRAM) {
         histogram_record(hc->hist, e);
+    } else if (hc->output_mode == OUTPUT_HTML) {
+        html_report_record(hc->html_rpt, e);
     } else {
         const char *path = path_resolver_lookup(hc->pr, e->dev, e->ino);
         stream_print_event(stdout, e, path);
@@ -67,7 +73,8 @@ static void usage(const char *prog)
             "  -p PID   Trace only this PID (0 = all)\n"
             "  -d DEV   Trace only this device (major:minor, e.g. 8:0)\n"
             "  -m SIZE  Dirty page map size (default: 262144)\n"
-            "  -o MODE  Output mode: stream (default) or histogram\n"
+            "  -o MODE  Output mode: stream (default), histogram, or html\n"
+            "  -f FILE  HTML output file (required with -o html, default: report.html)\n"
             "  -h       Show this help\n",
             prog);
 }
@@ -91,7 +98,7 @@ int main(int argc, char **argv)
 
     memset(&cfg, 0, sizeof(cfg));
 
-    while ((opt = getopt(argc, argv, "p:d:m:o:h")) != -1) {
+    while ((opt = getopt(argc, argv, "p:d:m:o:f:h")) != -1) {
         switch (opt) {
         case 'p':
             cfg.target_pid = (uint32_t)atoi(optarg);
@@ -108,11 +115,16 @@ int main(int argc, char **argv)
                 g_output_mode = OUTPUT_HISTOGRAM;
             } else if (strcmp(optarg, "stream") == 0) {
                 g_output_mode = OUTPUT_STREAM;
+            } else if (strcmp(optarg, "html") == 0) {
+                g_output_mode = OUTPUT_HTML;
             } else {
                 fprintf(stderr, "Unknown output mode: %s "
-                        "(use 'stream' or 'histogram')\n", optarg);
+                        "(use 'stream', 'histogram', or 'html')\n", optarg);
                 return 1;
             }
+            break;
+        case 'f':
+            g_html_filepath = optarg;
             break;
         case 'h':
             usage(argv[0]);
@@ -163,6 +175,22 @@ int main(int argc, char **argv)
         g_hist = &hist;
     }
 
+    /* Allocate html report if in html mode */
+    struct html_report *html_rpt = NULL;
+    if (g_output_mode == OUTPUT_HTML) {
+        html_rpt = calloc(1, sizeof(struct html_report));
+        if (!html_rpt) {
+            fprintf(stderr, "Failed to allocate html report\n");
+            path_resolver_destroy(pr);
+            event_handler_destroy(eh);
+            bpf_destroy(obj);
+            return 1;
+        }
+        html_report_init(html_rpt);
+        if (!g_html_filepath)
+            g_html_filepath = "report.html";
+    }
+
     /* Print header and enter event loop */
     if (g_output_mode == OUTPUT_STREAM)
         stream_print_header(stdout);
@@ -170,6 +198,7 @@ int main(int argc, char **argv)
     struct handle_ctx hc = {
         .pr          = pr,
         .hist        = &hist,
+        .html_rpt    = html_rpt,
         .output_mode = g_output_mode,
         .target_pid  = cfg.target_pid,
         .event_count = 0,
@@ -189,6 +218,18 @@ int main(int argc, char **argv)
     /* Print histogram if in histogram mode */
     if (g_output_mode == OUTPUT_HISTOGRAM)
         histogram_print(&hist, stdout);
+
+    /* Write HTML report if in html mode */
+    if (g_output_mode == OUTPUT_HTML && html_rpt) {
+        int ret = html_report_write(html_rpt, g_html_filepath);
+        if (ret == 0)
+            fprintf(stderr, "HTML waterfall report written to %s (%d events)\n",
+                    g_html_filepath, html_rpt->count);
+        else
+            fprintf(stderr, "Failed to write HTML report to %s\n",
+                    g_html_filepath);
+        free(html_rpt);
+    }
 
     /* Cleanup */
     path_resolver_destroy(pr);
