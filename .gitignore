@@ -1,0 +1,4 @@
+bpf/vmlinux.h
+*.bpf.o
+fs_observer
+*.o
