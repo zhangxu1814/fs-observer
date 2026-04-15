@@ -2,3 +2,5 @@ bpf/vmlinux.h
 *.bpf.o
 fs_observer
 *.o
+src/fs_observer.skel.h
+fs-observer
