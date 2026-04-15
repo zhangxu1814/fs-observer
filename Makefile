@@ -18,7 +18,7 @@ SKEL_H = src/fs_observer.skel.h
 USER_SRCS = $(wildcard src/*.c)
 USER_OBJ = fs-observer
 
-.PHONY: all clean vmlinux skeleton
+.PHONY: all clean vmlinux skeleton test
 
 all: $(USER_OBJ)
 
@@ -40,3 +40,6 @@ $(USER_OBJ): $(USER_SRCS) $(SKEL_H)
 
 clean:
 	rm -f $(BPF_OBJ) $(SKEL_H) $(USER_OBJ) bpf/vmlinux.h
+
+test:
+	cd tests && $(MAKE) && $(MAKE) check
