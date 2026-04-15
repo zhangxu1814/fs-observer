@@ -43,3 +43,5 @@ clean:
 
 test:
 	cd tests && $(MAKE) && $(MAKE) check
+	@echo "Running integration tests (requires root)..."
+	@sudo ./tests/integration_test.sh
