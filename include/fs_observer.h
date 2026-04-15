@@ -1,0 +1,28 @@
+#ifndef __FS_OBSERVER_USER_H
+#define __FS_OBSERVER_USER_H
+
+#include <stdint.h>
+
+/* Must match bpf/fs_observer.h exactly */
+struct event {
+    uint32_t pid;
+    uint32_t dev;
+    uint64_t ino;
+    uint64_t sector;
+    uint32_t bytes;
+    uint32_t _pad;
+    uint64_t dirty_ts;
+    uint64_t submit_ts;
+    uint64_t complete_ts;
+    int32_t  error;
+    uint32_t _pad2;
+};
+
+enum config_key {
+    CFG_TARGET_PID = 0,
+    CFG_TARGET_DEV = 1,
+    CFG_DIRTY_MAP_SIZE = 2,
+    CFG_MAX,
+};
+
+#endif /* __FS_OBSERVER_USER_H */
