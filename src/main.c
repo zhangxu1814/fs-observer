@@ -47,12 +47,18 @@ static int handle_event(const struct event *e, void *ctx)
 {
     struct handle_ctx *hc = ctx;
 
+    /* Lazy path resolution: try to scan the event's PID if cache miss */
+    const char *path = path_resolver_lookup(hc->pr, e->dev, e->ino);
+    if (!path && e->pid > 0 && path_resolver_should_scan(hc->pr, e->pid)) {
+        path_resolver_scan_pid(hc->pr, e->pid);
+        path = path_resolver_lookup(hc->pr, e->dev, e->ino);
+    }
+
     if (hc->output_mode == OUTPUT_HISTOGRAM) {
         histogram_record(hc->hist, e);
     } else if (hc->output_mode == OUTPUT_HTML) {
         html_report_record(hc->html_rpt, e);
     } else {
-        const char *path = path_resolver_lookup(hc->pr, e->dev, e->ino);
         stream_print_event(stdout, e, path);
     }
 
@@ -94,7 +100,6 @@ int main(int argc, char **argv)
 {
     struct bpf_config cfg = {};
     int opt;
-    bool pid_set = false;
 
     memset(&cfg, 0, sizeof(cfg));
 
@@ -102,7 +107,6 @@ int main(int argc, char **argv)
         switch (opt) {
         case 'p':
             cfg.target_pid = (uint32_t)atoi(optarg);
-            pid_set = true;
             break;
         case 'd':
             cfg.target_dev = parse_dev(optarg);
@@ -165,7 +169,7 @@ int main(int argc, char **argv)
     }
 
     /* Initial scan of target PID */
-    if (pid_set && cfg.target_pid > 0)
+    if (cfg.target_pid > 0)
         path_resolver_scan_pid(pr, cfg.target_pid);
 
     /* Allocate histogram if in histogram mode */

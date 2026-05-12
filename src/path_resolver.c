@@ -3,6 +3,7 @@
 #include <dirent.h>
 #include <limits.h>
 #include <stdio.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -16,12 +17,15 @@ struct path_entry {
     uint32_t dev;
     uint64_t ino;
     char     path[PATH_BUF_SIZE];
+    uint64_t last_access;
 };
 
 struct path_resolver {
     struct path_entry *entries;
     size_t             count;
     size_t             capacity;
+    uint64_t           last_scan_ns;
+    uint32_t           last_scan_pid;
 };
 
 struct path_resolver *path_resolver_create(void)
@@ -51,13 +55,26 @@ void path_resolver_destroy(struct path_resolver *pr)
     free(pr);
 }
 
+static uint64_t g_access_counter;
+
+static struct path_entry *path_resolver_find_evict(struct path_resolver *pr)
+{
+    uint64_t oldest = UINT64_MAX;
+    size_t idx = 0;
+
+    for (size_t i = 0; i < pr->count; i++) {
+        if (pr->entries[i].last_access < oldest) {
+            oldest = pr->entries[i].last_access;
+            idx = i;
+        }
+    }
+    return &pr->entries[idx];
+}
+
 static void path_resolver_add(struct path_resolver *pr, uint32_t dev,
                               uint64_t ino, const char *path)
 {
     struct path_entry *e;
-
-    if (pr->count >= pr->capacity)
-        return;
 
     /* Check for duplicate */
     for (size_t i = 0; i < pr->count; i++) {
@@ -69,7 +86,11 @@ static void path_resolver_add(struct path_resolver *pr, uint32_t dev,
         }
     }
 
-    e = &pr->entries[pr->count++];
+    if (pr->count >= pr->capacity) {
+        e = path_resolver_find_evict(pr);
+    } else {
+        e = &pr->entries[pr->count++];
+    }
     e->dev = dev;
     e->ino = ino;
     snprintf(e->path, sizeof(e->path), "%s", path);
@@ -127,6 +148,24 @@ void path_resolver_scan_pid(struct path_resolver *pr, uint32_t pid)
     closedir(dir);
 }
 
+bool path_resolver_should_scan(struct path_resolver *pr, uint32_t pid)
+{
+    if (!pr)
+        return false;
+
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    uint64_t now_ns = (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+
+    /* Throttle: at most one scan per 100ms for the same PID */
+    if (pr->last_scan_pid == pid && (now_ns - pr->last_scan_ns) < 100000000ULL)
+        return false;
+
+    pr->last_scan_ns = now_ns;
+    pr->last_scan_pid = pid;
+    return true;
+}
+
 const char *path_resolver_lookup(struct path_resolver *pr, uint32_t dev,
                                  uint64_t ino)
 {
@@ -134,8 +173,10 @@ const char *path_resolver_lookup(struct path_resolver *pr, uint32_t dev,
         return NULL;
 
     for (size_t i = 0; i < pr->count; i++) {
-        if (pr->entries[i].dev == dev && pr->entries[i].ino == ino)
+        if (pr->entries[i].dev == dev && pr->entries[i].ino == ino) {
+            pr->entries[i].last_access = ++g_access_counter;
             return pr->entries[i].path;
+        }
     }
 
     return NULL;
