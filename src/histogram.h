@@ -11,6 +11,8 @@ struct histogram {
     uint64_t page_cache[HIST_SLOTS];
     uint64_t block_layer[HIST_SLOTS];
     uint64_t total[HIST_SLOTS];
+    uint64_t queue_wait[HIST_SLOTS];
+    uint64_t device_latency[HIST_SLOTS];
     uint64_t count;
 };
 

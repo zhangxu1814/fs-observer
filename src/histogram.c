@@ -38,6 +38,20 @@ void histogram_record(struct histogram *h, const struct event *e)
         slot = log2_slot(total_ns);
         if (slot >= HIST_SLOTS) slot = HIST_SLOTS - 1;
         h->total[slot]++;
+
+        if (e->issue_ts > 0 && e->issue_ts >= e->submit_ts
+            && e->complete_ts >= e->issue_ts) {
+            uint64_t queue_ns = e->issue_ts - e->submit_ts;
+            uint64_t dev_ns   = e->complete_ts - e->issue_ts;
+
+            slot = log2_slot(queue_ns);
+            if (slot >= HIST_SLOTS) slot = HIST_SLOTS - 1;
+            h->queue_wait[slot]++;
+
+            slot = log2_slot(dev_ns);
+            if (slot >= HIST_SLOTS) slot = HIST_SLOTS - 1;
+            h->device_latency[slot]++;
+        }
     } else {
         /* Degraded event: only block layer latency available */
         uint64_t blk_ns = e->complete_ts - e->submit_ts;
@@ -114,4 +128,6 @@ void histogram_print(const struct histogram *h, FILE *fp)
     print_hist_section(fp, "page_cache_residency", h->page_cache);
     print_hist_section(fp, "block_layer_latency", h->block_layer);
     print_hist_section(fp, "total_e2e", h->total);
+    print_hist_section(fp, "queue_wait", h->queue_wait);
+    print_hist_section(fp, "device_latency", h->device_latency);
 }
