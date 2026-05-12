@@ -4,3 +4,8 @@ fs_observer
 *.o
 src/fs_observer.skel.h
 fs-observer
+.claude/
+tests/test_histogram
+tests/test_html_report
+tests/test_path_resolver
+tests/test_stream_output
