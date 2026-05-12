@@ -153,7 +153,7 @@ int BPF_KPROBE(trace_blk_mq_start_request, struct request *rq)
 SEC("tp/block/block_split")
 int handle_block_split(struct bpf_raw_tracepoint_args *args)
 {
-    struct bio *bio = (void *)args->args[1];
+    struct bio *bio = (void *)args->args[0];
     __u64 bio_ptr = (__u64)bio;
 
     struct bio_ctx *bctx = bpf_map_lookup_elem(&bio_map, &bio_ptr);
@@ -170,7 +170,7 @@ int handle_block_split(struct bpf_raw_tracepoint_args *args)
 SEC("tp/block/block_bio_backmerge")
 int handle_block_bio_backmerge(struct bpf_raw_tracepoint_args *args)
 {
-    struct bio *bio = (void *)args->args[2];
+    struct bio *bio = (void *)args->args[0];
     __u64 bio_ptr = (__u64)bio;
 
     struct bio_ctx *bctx = bpf_map_lookup_elem(&bio_map, &bio_ptr);
@@ -187,7 +187,7 @@ int handle_block_bio_backmerge(struct bpf_raw_tracepoint_args *args)
 SEC("tp/block/block_bio_frontmerge")
 int handle_block_bio_frontmerge(struct bpf_raw_tracepoint_args *args)
 {
-    struct bio *bio = (void *)args->args[2];
+    struct bio *bio = (void *)args->args[0];
     __u64 bio_ptr = (__u64)bio;
 
     struct bio_ctx *bctx = bpf_map_lookup_elem(&bio_map, &bio_ptr);
