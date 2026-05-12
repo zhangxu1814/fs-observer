@@ -43,9 +43,16 @@ struct event {
     __u64 submit_ts;
     __u64 issue_ts;
     __u64 complete_ts;
+    __u64 issue_ts;
+    __u32 flags;
     __s32 error;
     __u32 _pad2;
 };
+
+/* Bio event flags */
+#define BIO_FLAG_SPLIT       (1U << 0)
+#define BIO_FLAG_BACK_MERGE  (1U << 1)
+#define BIO_FLAG_FRONT_MERGE (1U << 2)
 
 /* Config map indices */
 enum fs_config_key {

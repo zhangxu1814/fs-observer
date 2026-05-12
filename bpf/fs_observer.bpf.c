@@ -118,6 +118,87 @@ int BPF_KPROBE(trace_submit_bio, struct bio *bio)
     return 0;
 }
 
+/* -- Hook 2.5: blk_mq_start_request (issue timestamp) ------------------ */
+/* Called when a request is dispatched to the device driver.
+ * One request may contain multiple merged bios (linked via bi_next).
+ * Walk the chain and stamp issue_ts on each bio in bio_map. */
+
+SEC("kprobe/blk_mq_start_request")
+int BPF_KPROBE(trace_blk_mq_start_request, struct request *rq)
+{
+    struct bio *bio = BPF_CORE_READ(rq, bio);
+
+    #pragma unroll
+    for (int i = 0; i < 8; i++) {
+        if (!bio)
+            break;
+
+        __u64 bio_ptr = (__u64)bio;
+        struct bio_ctx *bctx = bpf_map_lookup_elem(&bio_map, &bio_ptr);
+        if (bctx) {
+            struct bio_ctx updated = *bctx;
+            updated.issue_ts = bpf_ktime_get_ns();
+            bpf_map_update_elem(&bio_map, &bio_ptr, &updated, BPF_EXIST);
+        }
+
+        bio = BPF_CORE_READ(bio, bi_next);
+    }
+    return 0;
+}
+
+/* -- Hook 2.6: block_split (bio split marker) -------------------------- */
+/* When a bio is split, the original bio is truncated and a new bio is
+ * created (which goes through submit_bio again). Mark the original bio. */
+
+SEC("tp/block/block_split")
+int handle_block_split(struct bpf_raw_tracepoint_args *args)
+{
+    struct bio *bio = (void *)args->args[0];
+    __u64 bio_ptr = (__u64)bio;
+
+    struct bio_ctx *bctx = bpf_map_lookup_elem(&bio_map, &bio_ptr);
+    if (bctx) {
+        struct bio_ctx updated = *bctx;
+        updated.flags |= BIO_FLAG_SPLIT;
+        bpf_map_update_elem(&bio_map, &bio_ptr, &updated, BPF_EXIST);
+    }
+    return 0;
+}
+
+/* -- Hook 2.7: block_bio_backmerge (bio merge marker) ------------------ */
+
+SEC("tp/block/block_bio_backmerge")
+int handle_block_bio_backmerge(struct bpf_raw_tracepoint_args *args)
+{
+    struct bio *bio = (void *)args->args[0];
+    __u64 bio_ptr = (__u64)bio;
+
+    struct bio_ctx *bctx = bpf_map_lookup_elem(&bio_map, &bio_ptr);
+    if (bctx) {
+        struct bio_ctx updated = *bctx;
+        updated.flags |= BIO_FLAG_BACK_MERGE;
+        bpf_map_update_elem(&bio_map, &bio_ptr, &updated, BPF_EXIST);
+    }
+    return 0;
+}
+
+/* -- Hook 2.8: block_bio_frontmerge (bio merge marker) ----------------- */
+
+SEC("tp/block/block_bio_frontmerge")
+int handle_block_bio_frontmerge(struct bpf_raw_tracepoint_args *args)
+{
+    struct bio *bio = (void *)args->args[0];
+    __u64 bio_ptr = (__u64)bio;
+
+    struct bio_ctx *bctx = bpf_map_lookup_elem(&bio_map, &bio_ptr);
+    if (bctx) {
+        struct bio_ctx updated = *bctx;
+        updated.flags |= BIO_FLAG_FRONT_MERGE;
+        bpf_map_update_elem(&bio_map, &bio_ptr, &updated, BPF_EXIST);
+    }
+    return 0;
+}
+
 /* -- Hook 3: bio_endio ---------------------------------------------- */
 
 SEC("kprobe/bio_endio")
@@ -142,6 +223,8 @@ int BPF_KPROBE(trace_bio_endio, struct bio *bio)
     e->dirty_ts    = bctx->dirty_ts;
     e->submit_ts   = bctx->submit_ts;
     e->complete_ts = bpf_ktime_get_ns();
+    e->flags       = bctx->flags;
+    e->issue_ts    = bctx->issue_ts;
     e->error       = BPF_CORE_READ(bio, bi_status);
 
     bpf_ringbuf_submit(e, 0);
