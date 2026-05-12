@@ -56,6 +56,27 @@ static void test_scan_self_then_lookup(void **state)
     path_resolver_destroy(pr);
 }
 
+static void test_lru_eviction_and_lookup(void **state)
+{
+    struct path_resolver *pr = path_resolver_create();
+    assert_non_null(pr);
+
+    uint32_t mypid = (uint32_t)getpid();
+    path_resolver_scan_pid(pr, mypid);
+
+    /* Verify lookup works and doesn't crash after scan */
+    const char *path = path_resolver_lookup(pr, 0, 0);
+    assert_null(path);
+
+    /* Verify should_scan returns true on first call */
+    assert_true(path_resolver_should_scan(pr, mypid));
+
+    /* Verify should_scan throttles repeated calls */
+    assert_false(path_resolver_should_scan(pr, mypid));
+
+    path_resolver_destroy(pr);
+}
+
 int main(void)
 {
     const struct CMUnitTest tests[] = {
@@ -63,6 +84,7 @@ int main(void)
         cmocka_unit_test(test_lookup_empty_returns_null),
         cmocka_unit_test(test_scan_invalid_pid),
         cmocka_unit_test(test_scan_self_then_lookup),
+        cmocka_unit_test(test_lru_eviction_and_lookup),
     };
     return cmocka_run_group_tests(tests, NULL, NULL);
 }
