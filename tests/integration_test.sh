@@ -37,7 +37,7 @@ assert_not_contains() {
 
 cleanup() {
     kill $(jobs -p) 2>/dev/null || true
-    rm -f /tmp/fs-observer-test-*.txt /tmp/fs-observer-test-*.html /tmp/fs-observer-testfile
+    rm -f /tmp/fs-observer-test-*.txt /tmp/fs-observer-test-*.html /tmp/fs-observer-testfile /tmp/fs-observer-testfile-a /tmp/fs-observer-testfile-b
 }
 trap cleanup EXIT
 
@@ -143,6 +143,39 @@ bpftool prog list 2>/dev/null | grep -q "fs_observer" && {
     green "  PASS: no residual BPF programs"
     PASS=$((PASS + 1))
 }
+
+# Test 7: Multi-process path resolution
+echo ""
+echo "Test 7: Multi-process path resolution"
+$FS_OBS > /tmp/fs-observer-test-multi.txt 2>&1 &
+BGPID=$!
+sleep 1
+dd if=/dev/zero of=/tmp/fs-observer-testfile-a bs=4K count=20 2>/dev/null &
+DD_BG=$!
+dd if=/dev/zero of=/tmp/fs-observer-testfile-b bs=4K count=20 2>/dev/null
+wait $DD_BG
+sync
+sleep 2
+kill $BGPID 2>/dev/null; wait $BGPID 2>/dev/null || true
+
+assert_contains "has PID column" /tmp/fs-observer-test-multi.txt "PID"
+green "  PASS: multi-process run does not crash"
+PASS=$((PASS + 1))
+
+# Test 8: New stream output columns
+echo ""
+echo "Test 8: New stream output columns"
+$FS_OBS > /tmp/fs-observer-test-newfmt.txt 2>&1 &
+BGPID=$!
+sleep 1
+dd if=/dev/zero of=/tmp/fs-observer-testfile bs=4K count=10 2>/dev/null
+sync
+sleep 2
+kill $BGPID 2>/dev/null; wait $BGPID 2>/dev/null || true
+
+assert_contains "has QUEUE_US column" /tmp/fs-observer-test-newfmt.txt "QUEUE_US"
+assert_contains "has DEV_US column" /tmp/fs-observer-test-newfmt.txt "DEV_US"
+assert_contains "has FLAGS column" /tmp/fs-observer-test-newfmt.txt "FLAGS"
 
 # Summary
 echo ""
