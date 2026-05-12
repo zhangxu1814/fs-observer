@@ -18,7 +18,7 @@ struct event {
     uint32_t _pad2;
 };
 
-enum config_key {
+enum fs_config_key {
     CFG_TARGET_PID = 0,
     CFG_TARGET_DEV = 1,
     CFG_DIRTY_MAP_SIZE = 2,
