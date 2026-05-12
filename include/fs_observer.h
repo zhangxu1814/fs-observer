@@ -3,6 +3,11 @@
 
 #include <stdint.h>
 
+/* bio 合并/分裂标记 */
+#define BIO_FLAG_SPLIT        (1 << 0)
+#define BIO_FLAG_BACK_MERGE   (1 << 1)
+#define BIO_FLAG_FRONT_MERGE  (1 << 2)
+
 /* Must match bpf/fs_observer.h exactly */
 struct event {
     uint32_t pid;
@@ -10,9 +15,10 @@ struct event {
     uint64_t ino;
     uint64_t sector;
     uint32_t bytes;
-    uint32_t _pad;
+    uint32_t flags;
     uint64_t dirty_ts;
     uint64_t submit_ts;
+    uint64_t issue_ts;
     uint64_t complete_ts;
     int32_t  error;
     uint32_t _pad2;

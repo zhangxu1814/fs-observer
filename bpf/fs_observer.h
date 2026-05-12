@@ -3,6 +3,11 @@
 
 #define MAX_COMM_LEN 16
 
+/* bio 合并/分裂标记 */
+#define BIO_FLAG_SPLIT        (1 << 0)
+#define BIO_FLAG_BACK_MERGE   (1 << 1)
+#define BIO_FLAG_FRONT_MERGE  (1 << 2)
+
 /* Stored per dirty page: key = page_ptr (u64) */
 struct dirty_ctx {
     __u32 pid;
@@ -20,9 +25,10 @@ struct bio_ctx {
     __u64 ino;
     __u64 dirty_ts;
     __u64 submit_ts;
+    __u64 issue_ts;
     __u64 sector;
     __u32 bytes;
-    __u32 _pad;
+    __u32 flags;
 };
 
 /* Event sent to user-space via ringbuf */
@@ -32,9 +38,10 @@ struct event {
     __u64 ino;
     __u64 sector;
     __u32 bytes;
-    __u32 _pad;
+    __u32 flags;
     __u64 dirty_ts;
     __u64 submit_ts;
+    __u64 issue_ts;
     __u64 complete_ts;
     __s32 error;
     __u32 _pad2;
