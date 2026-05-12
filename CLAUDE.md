@@ -4,14 +4,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Build Commands
 
-```bash
-make              # Incremental: user-space only (BPF already compiled)
-make clean        # Remove all build artifacts
-```
+| Target | What it does |
+|--------|-------------|
+| `make` (or `make all`) | Compile user-space binary `fs-observer` (assumes BPF `.o` and skeleton exist) |
+| `make vmlinux` | Generate `bpf/vmlinux.h` from running kernel's BTF |
+| `make fs_observer.bpf.o` | Compile eBPF bytecode with clang |
+| `make skeleton` | Generate `src/fs_observer.skel.h` from `.bpf.o` via bpftool |
+| `make clean` | Remove all build artifacts |
+| `make test` | Unit tests + integration tests (requires sudo for integration tests) |
 
-Full build from clean (generate vmlinux.h, compile BPF, generate skeleton, compile user-space):
+Full build from clean:
 ```bash
-make vmlinux && make fs_observer.bpf.o && make skeleton && make
+make clean && make vmlinux && make fs_observer.bpf.o && make skeleton && make
 ```
 
 Runtime dependencies: `clang` (BPF target), `gcc`, `bpftool`, `libbpf-devel`, `elfutils-libelf-devel`, `zlib-devel`. Test dependencies: `libcmocka-devel`. **Root privileges required to run** (eBPF kprobes need CAP_BPF / root).
@@ -74,11 +78,19 @@ This is an eBPF-based async write I/O latency tracer. Two sides with different c
 2. `submit_bio` — looks up folio pointer via `bio_vec[0].bv_page` in `dirty_page_map`, stores result keyed by bio pointer in `bio_map` (HASH)
 3. `bio_endio` — looks up bio pointer in `bio_map`, emits latency event to `events` ringbuf
 
-**User-side** (`src/*.c`): compiled with `gcc`, links against `libbpf`. Loads BPF program via auto-generated skeleton (`fs_observer.skel.h`), consumes events from ring buffer, outputs in stream/histogram/HTML modes.
+**User-side** (`src/*.c`): compiled with `gcc`, links against `libbpf`. Loads BPF program via auto-generated skeleton (`fs_observer.skel.h`), consumes events from ring buffer (polling loop in `main.c`), outputs in one of three modes:
 
-**Shared structs** defined in `bpf/fs_observer.h` (kernel types `__u32`/`__u64`) and `include/fs_observer.h` (user types `uint32_t`/`uint64_t`). Must stay in sync.
+| `-o` flag | Module | Output |
+|-----------|--------|--------|
+| `stream` (default) | `stream_output.c` | Real-time table rows to stdout |
+| `histogram` | `histogram.c` | log2 latency bucket distribution, printed on SIGINT |
+| `html` | `html_report.c` | Jaeger-style waterfall HTML, written on SIGINT |
 
-**config_map** (BPF_MAP_TYPE_ARRAY) carries runtime configuration from user-space to kernel hooks: `CFG_TARGET_PID` filters events by PID (0 = all), `CFG_TARGET_DEV` filters by device (maj:min encoded as `(maj<<20)|min`), `CFG_DIRTY_MAP_SIZE` records the chosen map size.
+**Program lifecycle**: `main.c` loads BPF, creates an event handler + path resolver, then enters a polling loop. On SIGINT/SIGTERM: histogram mode prints the distribution to stdout; HTML mode writes the waterfall report to disk; stream mode just exits. The signal handler sets an `exiting` flag; the loop drains cleanly.
+
+**Shared structs** defined in `bpf/fs_observer.h` (kernel types `__u32`/`__u64`) and `include/fs_observer.h` (user types `uint32_t`/`uint64_t`). The two files define the same three structs (`dirty_ctx`, `bio_ctx`, `event`) and the same `enum config_key` — any change to one **must** be mirrored in the other, or events will be scrambled at runtime.
+
+**config_map** (BPF_MAP_TYPE_ARRAY) carries runtime configuration from user-space to kernel hooks: `CFG_TARGET_PID` (0=all), `CFG_TARGET_DEV` (encoded as `(maj<<20)\|min`), `CFG_DIRTY_MAP_SIZE`.
 
 ## Key Design Decisions
 
@@ -106,4 +118,4 @@ cat /sys/kernel/debug/tracing/available_filter_functions | grep your_function
 ```
 Kernel data structure field names change between versions. Inspect `bpf/vmlinux.h` for actual struct layouts. Use `BPF_CORE_READ()` and `BPF_CORE_READ_INTO()` for all pointer chasing — never direct dereference.
 
-Full project documentation: `docs/project-overview.md`
+Full project documentation: `docs/project-overview.md`. Design rationale and implementation plans: `docs/plans/`.
